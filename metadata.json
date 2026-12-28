@@ -1,0 +1,6 @@
+{
+  "name": "آرام‌کار",
+  "description": "سیستم فارسی و آفلاین مدیریت زمان، زندگی، ایده‌ها، عادت‌ها و پروژه‌های ساخت اپلیکیشن با رویکرد آرامش ذهنی",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
