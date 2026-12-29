@@ -33,14 +33,17 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoveDown
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -61,6 +64,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.core.util.JalaliCalendar
 import com.example.core.util.formatMinutesFa
@@ -76,6 +81,7 @@ import com.example.data.model.HistoryEntryType
 import com.example.data.model.ProjectDifficulty
 import com.example.data.model.ProjectStatus
 import com.example.data.model.StageStatus
+import com.example.ui.ProjectDetailUiState
 import com.example.ui.components.AramKarCard
 import com.example.ui.components.CalmLinearProgress
 import com.example.ui.components.SectionHeaderRow
@@ -98,11 +104,8 @@ import com.example.ui.theme.WarmWhite
 
 @Composable
 fun ProjectDetailScreen(
-    project: ProjectEntity?,
-    features: List<ProjectFeatureEntity>,
-    stages: List<ProjectStageEntity>,
-    documents: List<DocumentEntity>,
-    historyLogs: List<ProjectHistoryLogEntity>,
+    uiState: ProjectDetailUiState,
+    onRetry: () -> Unit,
     onBack: () -> Unit,
     onStartFocus: (String, Int, Long) -> Unit,
     onSwitchActive: (Long) -> Unit,
@@ -121,24 +124,145 @@ fun ProjectDetailScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    if (project == null) {
-        Box(modifier = Modifier.fillMaxSize().background(WarmCream), contentAlignment = Alignment.Center) {
-            Text("در حال بارگذاری پرونده پروژه...", color = InkSecondary)
+    when (uiState) {
+        ProjectDetailUiState.Loading -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(WarmCream)
+                    .statusBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "بازگشت", tint = PineGreen)
+                    }
+                    Text("پرونده پروژه", style = MaterialTheme.typography.titleMedium, color = PineGreen)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("project_detail_loading"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(
+                            color = PineGreen,
+                            trackColor = SoftSageStrong,
+                            strokeWidth = 3.dp
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = "در حال بارگذاری پرونده پروژه...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkSecondary
+                        )
+                    }
+                }
+            }
+            return
         }
-        return
+
+        is ProjectDetailUiState.Error -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(WarmCream)
+                    .statusBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "بازگشت", tint = PineGreen)
+                    }
+                    Text("پرونده پروژه", style = MaterialTheme.typography.titleMedium, color = PineGreen)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp)
+                        .testTag("project_detail_error"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AramKarCard(contentPadding = PaddingValues(24.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = "خطا در بارگذاری",
+                                tint = CoralText,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = "امکان نمایش پرونده پروژه وجود ندارد",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = PineGreen,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = uiState.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = InkSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(18.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = onRetry,
+                                    colors = ButtonDefaults.buttonColors(containerColor = PineGreen),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.testTag("project_detail_retry_button")
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("تلاش مجدد")
+                                }
+                                OutlinedButton(
+                                    onClick = onBack,
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Text("بازگشت")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        is ProjectDetailUiState.Success -> Unit
     }
 
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var showBudgetDialog by remember { mutableStateOf(false) }
-    var showEditNextActionDialog by remember { mutableStateOf(false) }
-    var showStatusDialog by remember { mutableStateOf(false) }
-    var showAddFeatureDialog by remember { mutableStateOf(false) }
-    var showAddStageDialog by remember { mutableStateOf(false) }
-    var showAddDocDialog by remember { mutableStateOf(false) }
-    var editingDoc by remember { mutableStateOf<DocumentEntity?>(null) }
-    var showAddHistoryDialog by remember { mutableStateOf(false) }
-    var featureToDelete by remember { mutableStateOf<ProjectFeatureEntity?>(null) }
-    var docSearch by remember { mutableStateOf("") }
+    val project = uiState.project
+    val features = uiState.features
+    val stages = uiState.stages
+    val documents = uiState.documents
+    val historyLogs = uiState.historyLogs
+
+    var selectedTab by remember(project.id) { mutableIntStateOf(0) }
+    var showBudgetDialog by remember(project.id) { mutableStateOf(false) }
+    var showEditNextActionDialog by remember(project.id) { mutableStateOf(false) }
+    var showStatusDialog by remember(project.id) { mutableStateOf(false) }
+    var showAddFeatureDialog by remember(project.id) { mutableStateOf(false) }
+    var showAddStageDialog by remember(project.id) { mutableStateOf(false) }
+    var showAddDocDialog by remember(project.id) { mutableStateOf(false) }
+    var editingDoc by remember(project.id) { mutableStateOf<DocumentEntity?>(null) }
+    var showAddHistoryDialog by remember(project.id) { mutableStateOf(false) }
+    var featureToDelete by remember(project.id) { mutableStateOf<ProjectFeatureEntity?>(null) }
+    var docSearch by remember(project.id) { mutableStateOf("") }
 
     val diff = runCatching { ProjectDifficulty.valueOf(project.difficulty) }
         .getOrDefault(ProjectDifficulty.MEDIUM)
@@ -173,8 +297,8 @@ fun ProjectDetailScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     StatusPill(
                         text = if (project.isActive) "پروژه فعال" else status.labelFa,
-                        backgroundColor = if (project.isActive) PineGreen else SoftSage,
-                        contentColor = if (project.isActive) WarmWhite else ForestDeep
+                        backgroundColor = if (project.isActive) AmberBg else SoftSage,
+                        contentColor = if (project.isActive) AmberText else ForestDeep
                     )
                     StatusPill(
                         text = "${diff.labelFa} • ${formatMinutesFa(project.approvedBudgetMinutes)}",
@@ -188,6 +312,45 @@ fun ProjectDetailScreen(
                     Text("فعال‌سازی", color = EmeraldAccent)
                 }
             }
+        }
+
+        // Top 3-column KPI bar matching Mind Map (مصرف‌شده | بودجه کل | پیشرفت)
+        AramKarCard(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            contentPadding = PaddingValues(12.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                    Text(
+                        "${(project.loggedMinutes / 60).toFa()}س",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = PineGreen
+                    )
+                    Text("مصرف‌شده", style = MaterialTheme.typography.labelSmall, color = InkSecondary)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                    Text(
+                        "${(project.approvedBudgetMinutes / 60).toFa()}س",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = PineGreen
+                    )
+                    Text("بودجه کل", style = MaterialTheme.typography.labelSmall, color = InkSecondary)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                    Text(
+                        "${(progress * 100).toInt().coerceAtMost(999).toFa()}٪",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = if (overBudget) CoralText else EmeraldAccent
+                    )
+                    Text("پیشرفت", style = MaterialTheme.typography.labelSmall, color = InkSecondary)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            CalmLinearProgress(
+                progress = progress,
+                height = 7.dp,
+                color = if (overBudget) CoralText else EmeraldAccent
+            )
         }
 
         // Scrollable horizontal tabs

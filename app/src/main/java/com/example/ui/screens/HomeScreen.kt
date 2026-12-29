@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.util.JalaliCalendar
 import com.example.core.util.formatMinutesFa
 import com.example.core.util.formatTimerSecondsFa
@@ -68,6 +69,8 @@ import com.example.data.model.HabitLogStatus
 import com.example.data.model.SessionStatus
 import com.example.data.model.TaskStatus
 import com.example.ui.MainUiState
+import com.example.ui.calculateSessionElapsedSeconds
+import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.components.AramKarCard
 import com.example.ui.components.CalmLinearProgress
 import com.example.ui.components.CircularPercentRing
@@ -89,6 +92,7 @@ import com.example.ui.theme.WarmWhite
 @Composable
 fun HomeScreen(
     state: MainUiState,
+    tickerEpochMsFlow: StateFlow<Long>,
     onOpenSettings: () -> Unit,
     onOpenIdeas: () -> Unit,
     onOpenQuickIdeaDialog: () -> Unit,
@@ -395,6 +399,16 @@ fun HomeScreen(
         // Current Activity / Active Project Card
         item {
             val session = state.currentSession
+            val nowMs = if (session != null) {
+                tickerEpochMsFlow.collectAsStateWithLifecycle().value
+            } else {
+                0L
+            }
+            val elapsedSec = if (session != null) {
+                calculateSessionElapsedSeconds(session, nowMs)
+            } else {
+                0L
+            }
             Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                 AramKarCard(
                     modifier = Modifier.clickable {
@@ -424,8 +438,6 @@ fun HomeScreen(
                             }
                             Spacer(Modifier.height(8.dp))
                             if (session != null) {
-                                val elapsedSec = state.currentSessionElapsedSeconds
-                                val plannedSec = (session.plannedMinutes * 60L).coerceAtLeast(60L)
                                 Text(
                                     text = session.activityTitle,
                                     style = MaterialTheme.typography.titleSmall,
@@ -509,7 +521,7 @@ fun HomeScreen(
                         }
                         Spacer(Modifier.width(12.dp))
                         val progressVal = if (session != null) {
-                            (state.currentSessionElapsedSeconds.toFloat() / (session.plannedMinutes * 60f).coerceAtLeast(1f))
+                            (elapsedSec.toFloat() / (session.plannedMinutes * 60f).coerceAtLeast(1f))
                         } else if (activeProject != null && activeProject.approvedBudgetMinutes > 0) {
                             activeProject.loggedMinutes.toFloat() / activeProject.approvedBudgetMinutes
                         } else 0f

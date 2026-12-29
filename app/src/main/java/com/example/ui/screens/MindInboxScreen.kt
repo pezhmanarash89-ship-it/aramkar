@@ -96,13 +96,13 @@ fun MindInboxScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                AramKarCard(containerColor = SoftSage, borderColor = SoftSageStrong) {
+                AramKarCard(contentPadding = PaddingValues(14.dp)) {
                     OutlinedTextField(
                         value = rawText,
                         onValueChange = { rawText = it },
-                        placeholder = { Text("هر فکری، یادآوری خرید، کار شخصی یا ایده...") },
-                        minLines = 2,
-                        maxLines = 5,
+                        placeholder = { Text("هر چیزی که در ذهنت هست اینجا بنویس...") },
+                        minLines = 3,
+                        maxLines = 6,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().testTag("mind_inbox_input")
                     )
@@ -117,13 +117,14 @@ fun MindInboxScreen(
                         enabled = rawText.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = PineGreen),
                         shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(vertical = 12.dp),
                         modifier = Modifier.fillMaxWidth().testTag("mind_inbox_save")
-                    ) { Text("تخلیه در صندوق ورودی") }
+                    ) { Text("ذخیره", style = MaterialTheme.typography.titleSmall) }
                 }
             }
 
             item {
-                Text("صندوق ورودی (${pendingItems.size.toFa()})", style = MaterialTheme.typography.titleMedium, color = PineGreen)
+                Text("یادداشت‌های اخیر (${pendingItems.size.toFa()})", style = MaterialTheme.typography.titleMedium, color = PineGreen)
             }
 
             if (pendingItems.isEmpty()) {
@@ -136,7 +137,7 @@ fun MindInboxScreen(
                 }
             } else {
                 items(pendingItems, key = { it.id }) { item ->
-                    AramKarCard {
+                    AramKarCard(containerColor = SoftSage.copy(alpha = 0.55f), borderColor = SoftSageStrong) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,

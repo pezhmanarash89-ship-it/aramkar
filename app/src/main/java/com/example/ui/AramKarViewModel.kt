@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.util.JalaliCalendar
 import com.example.data.backup.BackupManager
 import com.example.data.local.AramKarDatabase
-import com.example.data.local.BudgetRequestEntity
 import com.example.data.local.DocumentEntity
 import com.example.data.local.HabitEntity
 import com.example.data.local.HabitLogEntity
@@ -31,6 +30,7 @@ import com.example.data.model.TaskType
 import com.example.data.prefs.AppPreferences
 import com.example.data.prefs.UserSettings
 import com.example.data.repo.AramKarRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,9 +38,44 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+sealed interface ProjectDetailUiState {
+    data object Loading : ProjectDetailUiState
+    data class Success(
+        val project: ProjectEntity,
+        val features: List<ProjectFeatureEntity>,
+        val stages: List<ProjectStageEntity>,
+        val documents: List<DocumentEntity>,
+        val historyLogs: List<ProjectHistoryLogEntity>
+    ) : ProjectDetailUiState
+    data class Error(val message: String) : ProjectDetailUiState
+}
+
+sealed interface IdeaDetailUiState {
+    data object Loading : IdeaDetailUiState
+    data class Success(
+        val idea: IdeaEntity,
+        val documents: List<DocumentEntity>
+    ) : IdeaDetailUiState
+    data class Error(val message: String) : IdeaDetailUiState
+}
+
+fun calculateSessionElapsedSeconds(session: TimeSessionEntity?, nowMs: Long): Long {
+    val s = session ?: return 0L
+    val ongoingPause = if (s.status == SessionStatus.PAUSED.name && s.lastPausedAtMs != null) {
+        (nowMs - s.lastPausedAtMs).coerceAtLeast(0L)
+    } else 0L
+    return ((nowMs - s.startedAtEpochMs - s.pausedTotalMs - ongoingPause).coerceAtLeast(0L)) / 1000L
+}
 
 data class DayCapacitySummary(
     val totalAvailableMinutes: Int = 600,
@@ -62,8 +97,7 @@ data class MainUiState(
     val allTasks: List<PlannerTaskEntity> = emptyList(),
     val habits: List<HabitEntity> = emptyList(),
     val habitLogs: List<HabitLogEntity> = emptyList(),
-    val mindItems: List<MindInboxItemEntity> = emptyList(),
-    val currentTickerEpochMs: Long = System.currentTimeMillis()
+    val mindItems: List<MindInboxItemEntity> = emptyList()
 ) {
     val todayTasks: List<PlannerTaskEntity>
         get() = allTasks.filter { it.dayKey == todayDayKey && it.status != TaskStatus.DEFERRED.name }
@@ -105,16 +139,6 @@ data class MainUiState(
             remainingMinutes = (total - committed).coerceAtLeast(0)
         )
     }
-
-    val currentSessionElapsedSeconds: Long
-        get() {
-            val s = currentSession ?: return 0L
-            val now = currentTickerEpochMs
-            val ongoingPause = if (s.status == SessionStatus.PAUSED.name && s.lastPausedAtMs != null) {
-                (now - s.lastPausedAtMs).coerceAtLeast(0L)
-            } else 0L
-            return ((now - s.startedAtEpochMs - s.pausedTotalMs - ongoingPause).coerceAtLeast(0L)) / 1000L
-        }
 }
 
 class AramKarViewModel(application: Application) : AndroidViewModel(application) {
@@ -123,16 +147,35 @@ class AramKarViewModel(application: Application) : AndroidViewModel(application)
     private val backupManager = BackupManager(db, prefs)
     val repo = AramKarRepository(db, prefs, backupManager)
 
-    private val tickerEpochMs = MutableStateFlow(System.currentTimeMillis())
+    private val _tickerEpochMs = MutableStateFlow(System.currentTimeMillis())
+    val tickerEpochMs: StateFlow<Long> = _tickerEpochMs.asStateFlow()
+
     private val _toastEvents = MutableSharedFlow<String>()
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
+    private val projectDetailFlows = mutableMapOf<Long, StateFlow<ProjectDetailUiState>>()
+    private val projectRetryTriggers = mutableMapOf<Long, MutableStateFlow<Int>>()
+    private val ideaDetailFlows = mutableMapOf<Long, StateFlow<IdeaDetailUiState>>()
+    private val ideaRetryTriggers = mutableMapOf<Long, MutableStateFlow<Int>>()
+
     init {
+        @OptIn(ExperimentalCoroutinesApi::class)
         viewModelScope.launch {
-            while (true) {
-                tickerEpochMs.value = System.currentTimeMillis()
-                delay(1000L)
-            }
+            repo.currentSession
+                .flatMapLatest { session ->
+                    flow {
+                        emit(System.currentTimeMillis())
+                        if (session != null && session.status == SessionStatus.RUNNING.name) {
+                            while (true) {
+                                delay(1000L)
+                                emit(System.currentTimeMillis())
+                            }
+                        }
+                    }
+                }
+                .collect { nowMs ->
+                    _tickerEpochMs.value = nowMs
+                }
         }
     }
 
@@ -159,9 +202,8 @@ class AramKarViewModel(application: Application) : AndroidViewModel(application)
     val uiState: StateFlow<MainUiState> = combine(
         baseFlow,
         secondaryFlow,
-        repo.mindItems,
-        tickerEpochMs
-    ) { base, sec, mind, nowMs ->
+        repo.mindItems
+    ) { base, sec, mind ->
         MainUiState(
             settings = base.first,
             todayDayKey = JalaliCalendar.todayDayKey(),
@@ -174,43 +216,130 @@ class AramKarViewModel(application: Application) : AndroidViewModel(application)
             allTasks = sec.second,
             habits = sec.third.first,
             habitLogs = sec.third.second,
-            mindItems = mind,
-            currentTickerEpochMs = nowMs
+            mindItems = mind
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = MainUiState()
-    )
+    }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = MainUiState()
+        )
 
     private fun emitMessage(msg: String) {
         viewModelScope.launch { _toastEvents.emit(msg) }
     }
 
-    // Per-entity reactive streams for detail screens
-    fun projectFlow(id: Long): StateFlow<ProjectEntity?> = repo.observeProject(id)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    // Cached per-ID reactive state streams for detail screens
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeProjectDetail(projectId: Long): StateFlow<ProjectDetailUiState> {
+        return projectDetailFlows.getOrPut(projectId) {
+            if (projectId <= 0L) {
+                return@getOrPut MutableStateFlow(
+                    ProjectDetailUiState.Error("شناسه پروژه معتبر نیست.")
+                )
+            }
+            val retryTrigger = projectRetryTriggers.getOrPut(projectId) { MutableStateFlow(0) }
+            retryTrigger
+                .flatMapLatest { attempt ->
+                    flow {
+                        if (attempt > 0) emit(ProjectDetailUiState.Loading)
+                        emitAll(
+                            combine(
+                                repo.observeProject(projectId),
+                                repo.observeProjectFeatures(projectId),
+                                repo.observeProjectStages(projectId),
+                                repo.observeProjectDocuments(projectId),
+                                repo.observeProjectHistory(projectId)
+                            ) { project, features, stages, docs, history ->
+                                if (project == null) {
+                                    ProjectDetailUiState.Error("پرونده پروژه یافت نشد یا ممکن است حذف شده باشد.")
+                                } else {
+                                    ProjectDetailUiState.Success(
+                                        project = project,
+                                        features = features,
+                                        stages = stages,
+                                        documents = docs,
+                                        historyLogs = history
+                                    )
+                                }
+                            }.catch { error ->
+                                emit(
+                                    ProjectDetailUiState.Error(
+                                        error.localizedMessage?.takeIf { it.isNotBlank() }
+                                            ?: "خطا در بارگذاری اطلاعات پرونده پروژه."
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
+                .distinctUntilChanged()
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5000),
+                    initialValue = ProjectDetailUiState.Loading
+                )
+        }
+    }
 
-    fun ideaFlow(id: Long): StateFlow<IdeaEntity?> = repo.observeIdea(id)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    fun retryProjectDetail(projectId: Long) {
+        if (projectId <= 0L) return
+        val trigger = projectRetryTriggers.getOrPut(projectId) { MutableStateFlow(0) }
+        trigger.value += 1
+    }
 
-    fun projectFeaturesFlow(id: Long): StateFlow<List<ProjectFeatureEntity>> = repo.observeProjectFeatures(id)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeIdeaDetail(ideaId: Long): StateFlow<IdeaDetailUiState> {
+        return ideaDetailFlows.getOrPut(ideaId) {
+            if (ideaId <= 0L) {
+                return@getOrPut MutableStateFlow(
+                    IdeaDetailUiState.Error("شناسه ایده معتبر نیست.")
+                )
+            }
+            val retryTrigger = ideaRetryTriggers.getOrPut(ideaId) { MutableStateFlow(0) }
+            retryTrigger
+                .flatMapLatest { attempt ->
+                    flow {
+                        if (attempt > 0) emit(IdeaDetailUiState.Loading)
+                        emitAll(
+                            combine(
+                                repo.observeIdea(ideaId),
+                                repo.observeIdeaDocuments(ideaId)
+                            ) { idea, docs ->
+                                if (idea == null) {
+                                    IdeaDetailUiState.Error("پرونده ایده یافت نشد یا ممکن است حذف شده باشد.")
+                                } else {
+                                    IdeaDetailUiState.Success(
+                                        idea = idea,
+                                        documents = docs
+                                    )
+                                }
+                            }.catch { error ->
+                                emit(
+                                    IdeaDetailUiState.Error(
+                                        error.localizedMessage?.takeIf { it.isNotBlank() }
+                                            ?: "خطا در بارگذاری اطلاعات پرونده ایده."
+                                    )
+                                )
+                            }
+                        )
+                    }
+                }
+                .distinctUntilChanged()
+                .stateIn(
+                    scope = viewModelScope,
+                    started = SharingStarted.WhileSubscribed(5000),
+                    initialValue = IdeaDetailUiState.Loading
+                )
+        }
+    }
 
-    fun projectStagesFlow(id: Long): StateFlow<List<ProjectStageEntity>> = repo.observeProjectStages(id)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    fun projectHistoryFlow(id: Long): StateFlow<List<ProjectHistoryLogEntity>> = repo.observeProjectHistory(id)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    fun projectBudgetRequestsFlow(id: Long): StateFlow<List<BudgetRequestEntity>> = repo.observeProjectBudgetRequests(id)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    fun ideaDocsFlow(id: Long): StateFlow<List<DocumentEntity>> = repo.observeIdeaDocuments(id)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    fun projectDocsFlow(id: Long): StateFlow<List<DocumentEntity>> = repo.observeProjectDocuments(id)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    fun retryIdeaDetail(ideaId: Long) {
+        if (ideaId <= 0L) return
+        val trigger = ideaRetryTriggers.getOrPut(ideaId) { MutableStateFlow(0) }
+        trigger.value += 1
+    }
 
     // Actions - Ideas
     fun quickAddIdea(title: String, summary: String = "", category: String = "", note: String = "") {
@@ -367,7 +496,7 @@ class AramKarViewModel(application: Application) : AndroidViewModel(application)
     ) {
         viewModelScope.launch {
             repo.startSession(title, plannedMinutes, projectId, habitId, taskId)
-            tickerEpochMs.value = System.currentTimeMillis()
+            _tickerEpochMs.value = System.currentTimeMillis()
             onStarted()
         }
     }

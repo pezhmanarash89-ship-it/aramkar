@@ -28,12 +28,15 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -41,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.core.util.JalaliCalendar
 import com.example.core.util.toFa
@@ -61,6 +66,7 @@ import com.example.data.model.DocumentType
 import com.example.data.model.IdeaStage
 import com.example.data.model.ProjectDifficulty
 import com.example.data.model.ProjectPurpose
+import com.example.ui.IdeaDetailUiState
 import com.example.ui.MainUiState
 import com.example.ui.components.AramKarCard
 import com.example.ui.components.CalmEmptyState
@@ -86,7 +92,8 @@ fun IdeasBankScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    var quickTitle by remember { mutableStateOf("") }
+    var showQuickAdd by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedStage by remember { mutableStateOf<IdeaStage?>(null) }
 
@@ -109,59 +116,54 @@ fun IdeasBankScreen(
             .statusBarsPadding()
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "بازگشت", tint = PineGreen)
             }
-            Text("بانک ایده‌ها", style = MaterialTheme.typography.headlineMedium, color = PineGreen)
+            Text(
+                text = "ایده‌های من",
+                style = MaterialTheme.typography.headlineMedium,
+                color = PineGreen,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = { showSearch = !showSearch }) {
+                Icon(Icons.Rounded.Lightbulb, contentDescription = "جست‌وجو در ایده‌ها", tint = PineGreen)
+            }
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Instant Quick Add Idea Card
+            // Prominent dark green pill CTA matching Mind Map
             item {
-                AramKarCard(containerColor = SoftSage, borderColor = SoftSageStrong) {
-                    Text("ثبت سریع ایده جدید", style = MaterialTheme.typography.titleSmall, color = PineGreen)
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = quickTitle,
-                            onValueChange = { quickTitle = it },
-                            placeholder = { Text("فقط نام ایده را بنویس...") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f).testTag("ideas_quick_input")
-                        )
-                        Button(
-                            onClick = {
-                                if (quickTitle.isNotBlank()) {
-                                    onQuickAddIdea(quickTitle, "", "", "")
-                                    quickTitle = ""
-                                }
-                            },
-                            enabled = quickTitle.isNotBlank(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = PineGreen),
-                            modifier = Modifier.height(52.dp).testTag("ideas_quick_save")
-                        ) { Text("ثبت") }
-                    }
+                Button(
+                    onClick = { showQuickAdd = true },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = PineGreen),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("ideas_quick_save")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("ثبت ایده", style = MaterialTheme.typography.titleSmall)
                 }
             }
 
-            item {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    label = { Text("جست‌وجو در ایده‌ها و مستندات...") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+            if (showSearch) {
+                item {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = { Text("جست‌وجو در ایده‌ها و مستندات...") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("ideas_quick_input")
+                    )
+                }
             }
 
             item {
@@ -173,14 +175,20 @@ fun IdeasBankScreen(
                         selected = selectedStage == null,
                         onClick = { selectedStage = null },
                         label = { Text("همه (${state.ideas.size.toFa()})") },
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = SoftSageStrong)
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PineGreen,
+                            selectedLabelColor = WarmWhite
+                        )
                     )
                     IdeaStage.entries.forEach { st ->
                         FilterChip(
                             selected = selectedStage == st,
                             onClick = { selectedStage = st },
                             label = { Text(st.labelFa, style = MaterialTheme.typography.labelSmall) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = SoftSageStrong)
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = SoftSageStrong,
+                                selectedLabelColor = ForestDeep
+                            )
                         )
                     }
                 }
@@ -190,7 +198,7 @@ fun IdeasBankScreen(
                 item {
                     CalmEmptyState(
                         title = "ایده‌ای پیدا نشد",
-                        description = "هر ایده تازه‌ای به ذهنت رسید فوراً بالا ثبت کن تا هیچ‌وقت گم نشود.",
+                        description = "هر ایده تازه‌ای به ذهنت رسید با دکمه «ثبت ایده» ذخیره کن تا هیچ‌وقت گم نشود.",
                         icon = { Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = PineGreen) }
                     )
                 }
@@ -198,50 +206,92 @@ fun IdeasBankScreen(
                 items(filteredIdeas, key = { it.id }) { idea ->
                     val st = runCatching { IdeaStage.valueOf(idea.stage) }.getOrDefault(IdeaStage.RAW)
                     val docCount = state.documents.count { it.ideaId == idea.id }
-                    AramKarCard(modifier = Modifier.clickable { onOpenIdea(idea.id) }) {
+                    val badgeBg = when (st) {
+                        IdeaStage.READY_FOR_PROJECT, IdeaStage.CONVERTED -> MintSuccessBg
+                        IdeaStage.REVIEWING, IdeaStage.REFINING -> SoftSage
+                        else -> WarmCream
+                    }
+                    val badgeText = when (st) {
+                        IdeaStage.READY_FOR_PROJECT, IdeaStage.CONVERTED -> MintSuccessText
+                        else -> ForestDeep
+                    }
+                    AramKarCard(
+                        modifier = Modifier.clickable { onOpenIdea(idea.id) },
+                        contentPadding = PaddingValues(14.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(idea.title, style = MaterialTheme.typography.titleMedium, color = PineGreen, modifier = Modifier.weight(1f))
-                            StatusPill(
-                                text = st.labelFa,
-                                backgroundColor = if (st == IdeaStage.READY_FOR_PROJECT || st == IdeaStage.CONVERTED) MintSuccessBg else SoftSage,
-                                contentColor = if (st == IdeaStage.READY_FOR_PROJECT || st == IdeaStage.CONVERTED) MintSuccessText else ForestDeep
-                            )
-                        }
-                        if (idea.summary.isNotBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(idea.summary, style = MaterialTheme.typography.bodySmall, color = InkSecondary, maxLines = 2)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                "${docCount.toFa()} سند ذخیره شده${if (idea.category.isNotBlank()) " • ${idea.category}" else ""}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = EmeraldAccent
-                            )
-                            Text(
-                                JalaliCalendar.formatEpochDateFa(idea.updatedAt),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = InkSecondary
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (st == IdeaStage.READY_FOR_PROJECT) MintSuccessBg.copy(alpha = 0.7f) else SoftSage
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(46.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lightbulb,
+                                        contentDescription = null,
+                                        tint = PineGreen,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    idea.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = PineGreen,
+                                    maxLines = 1
+                                )
+                                if (idea.summary.isNotBlank()) {
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        idea.summary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = InkSecondary,
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    StatusPill(
+                                        text = st.labelFa,
+                                        backgroundColor = badgeBg,
+                                        contentColor = badgeText
+                                    )
+                                    Text(
+                                        "${docCount.toFa()} سند • ${JalaliCalendar.formatEpochDateFa(idea.updatedAt)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = InkSecondary
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+
+    if (showQuickAdd) {
+        QuickIdeaDialog(
+            onDismiss = { showQuickAdd = false },
+            onSave = { t, s, c, n -> onQuickAddIdea(t, s, c, n) }
+        )
+    }
 }
 
 @Composable
 fun IdeaDetailScreen(
-    idea: IdeaEntity?,
-    documents: List<DocumentEntity>,
+    uiState: IdeaDetailUiState,
+    onRetry: () -> Unit,
     onBack: () -> Unit,
     onUpdateIdea: (IdeaEntity) -> Unit,
     onDeleteIdea: (IdeaEntity) -> Unit,
@@ -253,19 +303,133 @@ fun IdeaDetailScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    if (idea == null) {
-        Box(modifier = Modifier.fillMaxSize().background(WarmCream), contentAlignment = Alignment.Center) {
-            Text("در حال بارگذاری پرونده ایده...", color = InkSecondary)
+    when (uiState) {
+        IdeaDetailUiState.Loading -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(WarmCream)
+                    .statusBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "بازگشت", tint = PineGreen)
+                    }
+                    Text("پرونده ایده", style = MaterialTheme.typography.titleMedium, color = PineGreen)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("idea_detail_loading"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(
+                            color = PineGreen,
+                            trackColor = SoftSageStrong,
+                            strokeWidth = 3.dp
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Text("در حال بارگذاری پرونده ایده...", color = InkSecondary)
+                    }
+                }
+            }
+            return
         }
-        return
+
+        is IdeaDetailUiState.Error -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(WarmCream)
+                    .statusBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "بازگشت", tint = PineGreen)
+                    }
+                    Text("پرونده ایده", style = MaterialTheme.typography.titleMedium, color = PineGreen)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp)
+                        .testTag("idea_detail_error"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AramKarCard(contentPadding = PaddingValues(24.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = "خطا در بارگذاری",
+                                tint = CoralText,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = "امکان نمایش پرونده ایده وجود ندارد",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = PineGreen,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = uiState.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = InkSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(18.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = onRetry,
+                                    colors = ButtonDefaults.buttonColors(containerColor = PineGreen),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.testTag("idea_detail_retry_button")
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("تلاش مجدد")
+                                }
+                                OutlinedButton(
+                                    onClick = onBack,
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Text("بازگشت")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        is IdeaDetailUiState.Success -> Unit
     }
 
+    val idea = uiState.idea
+    val documents = uiState.documents
+
     val context = LocalContext.current
-    var showAddDoc by remember { mutableStateOf(false) }
-    var editingDoc by remember { mutableStateOf<DocumentEntity?>(null) }
-    var showConvertDialog by remember { mutableStateOf(false) }
-    var showDeleteDialog by remember { mutableStateOf(false) }
-    var docSearch by remember { mutableStateOf("") }
+    var showAddDoc by remember(idea.id) { mutableStateOf(false) }
+    var editingDoc by remember(idea.id) { mutableStateOf<DocumentEntity?>(null) }
+    var showConvertDialog by remember(idea.id) { mutableStateOf(false) }
+    var showDeleteDialog by remember(idea.id) { mutableStateOf(false) }
+    var docSearch by remember(idea.id) { mutableStateOf("") }
     var summary by remember(idea.id) { mutableStateOf(idea.summary) }
     var category by remember(idea.id) { mutableStateOf(idea.category) }
     var note by remember(idea.id) { mutableStateOf(idea.note) }

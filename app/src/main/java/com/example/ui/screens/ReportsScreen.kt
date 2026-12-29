@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,11 +14,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Assessment
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +38,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.core.util.JalaliCalendar
@@ -62,7 +75,7 @@ fun ReportsScreen(
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
-    var periodTab by remember { mutableIntStateOf(0) } // 0=هفتگی، 1=ماهانه، 2=سالانه
+    var periodTab by remember { mutableIntStateOf(0) } // 0=هفته، 1=ماه، 2=سال
 
     val weekDays = JalaliCalendar.weekDayKeys(state.todayDayKey)
     val weekStart = weekDays.first()
@@ -71,7 +84,9 @@ fun ReportsScreen(
     val weekSessions = completedSessions.filter { it.dayKey in weekStart..weekEnd }
     val weekProjectMin = weekSessions.filter { it.projectId != null }.sumOf { it.actualMinutes }
     val plannedWeekProjectMin = state.settings.weeklyProjectMinutes.sum()
-    val weekOtherMin = weekSessions.filter { it.projectId == null }.sumOf { it.actualMinutes }
+    val dailyBarValues = weekDays.map { dk ->
+        weekSessions.filter { it.dayKey == dk && it.projectId != null }.sumOf { it.actualMinutes }.toFloat()
+    }
 
     val completedProjectsCount = state.projects.count {
         it.status == ProjectStatus.COMPLETED.name || it.status == ProjectStatus.PUBLISHED.name
@@ -87,6 +102,11 @@ fun ReportsScreen(
         it.dayKey in weekStart..weekEnd && (it.status == HabitLogStatus.DONE.name || it.status == HabitLogStatus.SHORT_DONE.name)
     }
     val weekHabitExpected = state.habits.filter { !it.isPaused }.sumOf { it.weeklyFrequency }.coerceAtLeast(1)
+    val habitPercent = ((weekHabitDone.toFloat() / weekHabitExpected) * 100).toInt().coerceIn(0, 100)
+    val activeProgressPercent = state.activeProject?.let {
+        if (it.approvedBudgetMinutes > 0) ((it.loggedMinutes.toFloat() / it.approvedBudgetMinutes) * 100).toInt() else 0
+    } ?: 0
+
     val nextWeekFreeCapacity = (0..6).sumOf { idx ->
         val dk = JalaliCalendar.addDays(weekEnd, idx + 1)
         state.calculateCapacityForDay(dk).remainingMinutes
@@ -95,11 +115,11 @@ fun ReportsScreen(
     val recommendation = remember(weekProjectMin, plannedWeekProjectMin, overdueTasksCount, state.activeProject) {
         when {
             overdueTasksCount >= 3 ->
-                "بر اساس داده‌ها، ${overdueTasksCount.toFa()} وظیفه عقب‌افتاده داری. پیشنهاد می‌شود این هفته از «نجات برنامه» استفاده کنی و کارهای فرعی را پخش کنی."
+                "بر اساس داده‌ها، ${overdueTasksCount.toFa()} وظیفه عقب‌افتاده داری. پیشنهاد می‌شود این هفته از «نجات برنامه» استفاده کنی."
             state.activeProject != null && state.activeProject.loggedMinutes > state.activeProject.approvedBudgetMinutes ->
-                "پروژه فعال «${state.activeProject.name}» از بودجه تأییدشده گذشته است؛ پیشنهاد می‌شود یک یا دو قابلیت فرعی را به نسخه بعد منتقل کنی یا افزایش بودجه را بررسی نمایی."
+                "پروژه فعال «${state.activeProject.name}» از بودجه تأییدشده گذشته است؛ می‌توانی قابلیت‌های فرعی را به نسخه بعد منتقل کنی."
             plannedWeekProjectMin > 0 && weekProjectMin < plannedWeekProjectMin / 2 ->
-                "زمان ثبت‌شده پروژه در این هفته کمتر از نصف برنامه هفتگی بوده است. اگر هفته شلوغی داشتی، می‌توانید ساعات پیش‌فرض هفته را واقع‌بینانه‌تر تنظیم کنید."
+                "زمان ثبت‌شده پروژه در این هفته کمتر از نصف برنامه هفتگی بوده است؛ در صورت نیاز ساعات هفته را واقع‌بینانه‌تر تنظیم کن."
             else ->
                 "روند فعلی متعادل و آرام است؛ ترکیب پروژه‌ها با عادت‌های سلامت و زمان خانواده هماهنگی خوبی دارد."
         }
@@ -112,27 +132,28 @@ fun ReportsScreen(
             .statusBarsPadding()
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "بازگشت", tint = PineGreen)
             }
-            Text("گزارش عملکرد", style = MaterialTheme.typography.headlineMedium, color = PineGreen)
+            Text("گزارش عملکرد", style = MaterialTheme.typography.headlineMedium, color = PineGreen, modifier = Modifier.weight(1f))
+            Icon(Icons.Rounded.Assessment, contentDescription = null, tint = PineGreen, modifier = Modifier.padding(end = 12.dp))
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("هفتگی", "ماهانه", "سالانه").forEachIndexed { idx, label ->
+                    listOf("هفته", "ماه", "سال").forEachIndexed { idx, label ->
                         val active = periodTab == idx
                         Surface(
                             modifier = Modifier.weight(1f).clickable { periodTab = idx },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(50),
                             color = if (active) PineGreen else WarmWhite,
                             border = BorderStroke(1.dp, if (active) PineGreen else WarmBorder)
                         ) {
@@ -149,7 +170,7 @@ fun ReportsScreen(
             }
 
             when (periodTab) {
-                // WEEKLY
+                // WEEKLY matching Mind Map hero bar-chart card + 3 stat rows
                 0 -> {
                     item {
                         AramKarCard(containerColor = SoftSage, borderColor = SoftSageStrong) {
@@ -159,60 +180,45 @@ fun ReportsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("ساعات پروژه این هفته", style = MaterialTheme.typography.titleSmall, color = PineGreen)
-                                    Spacer(Modifier.height(4.dp))
+                                    Text("ساعات ساخت اپلیکیشن‌ها", style = MaterialTheme.typography.titleSmall, color = PineGreen)
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = EmeraldAccent, modifier = Modifier.size(22.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            formatMinutesFa(weekProjectMin),
+                                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = ForestDeep
+                                        )
+                                    }
+                                    Spacer(Modifier.height(2.dp))
                                     Text(
-                                        "${formatMinutesFa(weekProjectMin)} از ${formatMinutesFa(plannedWeekProjectMin)}",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = ForestDeep
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        "سایر فعالیت‌های ثبت‌شده: ${formatMinutesFa(weekOtherMin)}",
+                                        "(هدف: ${formatMinutesFa(plannedWeekProjectMin)})",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = InkSecondary
                                     )
                                 }
-                                CircularPercentRing(
-                                    progress = if (plannedWeekProjectMin > 0) weekProjectMin.toFloat() / plannedWeekProjectMin else 0f,
-                                    ringSize = 72.dp
+                                MiniWeeklyBarChart(
+                                    values = dailyBarValues,
+                                    modifier = Modifier.width(104.dp).height(64.dp)
                                 )
                             }
                         }
                     }
 
                     item {
-                        AramKarCard {
-                            Text("وضعیت عادت‌ها و تعادل", style = MaterialTheme.typography.titleSmall, color = PineGreen)
-                            Spacer(Modifier.height(8.dp))
-                            val habitRatio = weekHabitDone.toFloat() / weekHabitExpected
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("ثبت‌های عادت این هفته", style = MaterialTheme.typography.bodyMedium)
-                                Text("${weekHabitDone.toFa()} از ${weekHabitExpected.toFa()}", style = MaterialTheme.typography.labelLarge, color = EmeraldAccent)
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            CalmLinearProgress(progress = habitRatio)
-                            Spacer(Modifier.height(10.dp))
+                        AramKarCard(contentPadding = PaddingValues(6.dp)) {
+                            ReportStatRow(Icons.Rounded.TrendingUp, "پیشرفت پروژه فعال", "${activeProgressPercent.toFa()}٪")
+                            ReportStatRow(Icons.Rounded.EmojiEvents, "وضعیت عادت‌ها", "${habitPercent.toFa()}٪")
+                            ReportStatRow(Icons.Rounded.CheckCircle, "پروژه‌های تکمیل‌شده", completedProjectsCount.toFa())
+                        }
+                    }
+
+                    item {
+                        AramKarCard(contentPadding = PaddingValues(14.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("وظایف عقب‌افتاده: ${overdueTasksCount.toFa()}", style = MaterialTheme.typography.bodySmall, color = if (overdueTasksCount > 0) AmberText else InkSecondary)
                                 Text("ظرفیت آزاد هفته بعد: ${formatMinutesFa(nextWeekFreeCapacity)}", style = MaterialTheme.typography.bodySmall, color = EmeraldAccent)
-                            }
-                        }
-                    }
-
-                    item {
-                        state.activeProject?.let { active ->
-                            val prog = if (active.approvedBudgetMinutes > 0) active.loggedMinutes.toFloat() / active.approvedBudgetMinutes else 0f
-                            AramKarCard {
-                                Text("پیشرفت پروژه فعال: ${active.name}", style = MaterialTheme.typography.titleSmall, color = PineGreen)
-                                Spacer(Modifier.height(8.dp))
-                                CalmLinearProgress(progress = prog)
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    "${formatMinutesFa(active.loggedMinutes)} از ${formatMinutesFa(active.approvedBudgetMinutes)} بودجه تأییدشده",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = InkSecondary
-                                )
                             }
                         }
                     }
@@ -236,7 +242,7 @@ fun ReportsScreen(
                     }
                     item {
                         AramKarCard {
-                            Text("توزیع فعالیت‌ها در این دوره", style = MaterialTheme.typography.titleSmall, color = PineGreen)
+                            Text("توزیع فعالیت‌ها", style = MaterialTheme.typography.titleSmall, color = PineGreen)
                             Spacer(Modifier.height(8.dp))
                             val habitTotalMin = state.habitLogs.filter { it.dayKey in monthStart..state.todayDayKey }.sumOf { it.actualMinutes }
                             val totalMix = (monthTotalMin + habitTotalMin).coerceAtLeast(1)
@@ -255,7 +261,7 @@ fun ReportsScreen(
                     }
                 }
 
-                // ANNUAL (20-App Goal & 595h + 5h Float)
+                // ANNUAL
                 2 -> {
                     item {
                         AramKarCard(containerColor = SoftSage, borderColor = SoftSageStrong) {
@@ -268,13 +274,13 @@ fun ReportsScreen(
                                     Text("هدف سالانه ۲۰ اپلیکیشن", style = MaterialTheme.typography.titleMedium, color = PineGreen)
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        "${completedProjectsCount.toFa()} از ۲۰ اپلیکیشن تکمیل‌شده",
+                                        "${completedProjectsCount.toFa()} از ۲۰ تکمیل‌شده",
                                         style = MaterialTheme.typography.titleLarge,
                                         color = ForestDeep
                                     )
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        "زمان ثبت‌شده کل: ${formatMinutesFa(totalLoggedProjectMin)} از ۶۰۰ ساعت (۵۹۵ ساعت پایه + ۵ ساعت شناور)",
+                                        "زمان ثبت‌شده کل: ${formatMinutesFa(totalLoggedProjectMin)} از ۶۰۰ ساعت",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = InkSecondary
                                     )
@@ -286,10 +292,9 @@ fun ReportsScreen(
                             }
                         }
                     }
-
                     item {
                         AramKarCard {
-                            Text("توزیع فصلی پیشنهادی (۵ اپلیکیشن در هر فصل)", style = MaterialTheme.typography.titleSmall, color = PineGreen)
+                            Text("توزیع فصلی (۵ اپلیکیشن در هر فصل)", style = MaterialTheme.typography.titleSmall, color = PineGreen)
                             Spacer(Modifier.height(10.dp))
                             JalaliCalendar.defaultAnnualQuarters.forEach { qTag ->
                                 val qCount = state.projects.count { it.quarterTag == qTag }
@@ -306,7 +311,6 @@ fun ReportsScreen(
                 }
             }
 
-            // Data-based recommendation card
             item {
                 AramKarCard(containerColor = AmberBg.copy(alpha = 0.55f), borderColor = AmberBg) {
                     StatusPill(text = "پیشنهاد داده‌محور آرام‌کار", backgroundColor = WarmWhite, contentColor = AmberText)
@@ -314,6 +318,45 @@ fun ReportsScreen(
                     Text(recommendation, style = MaterialTheme.typography.bodyMedium, color = ForestDeep)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReportStatRow(icon: ImageVector, label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = EmeraldAccent, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = ForestDeep)
+        }
+        Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = PineGreen)
+    }
+}
+
+@Composable
+private fun MiniWeeklyBarChart(values: List<Float>, modifier: Modifier = Modifier) {
+    val maxVal = (values.maxOrNull() ?: 60f).coerceAtLeast(30f)
+    Canvas(modifier = modifier) {
+        val count = values.size.coerceAtLeast(1)
+        val gap = 6.dp.toPx()
+        val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(4.dp.toPx())
+        values.forEachIndexed { idx, v ->
+            val ratio = (v / maxVal).coerceIn(0.14f, 1f)
+            val h = size.height * ratio
+            val x = idx * (barW + gap)
+            drawRoundRect(
+                color = if (v > 0f) EmeraldAccent else PineGreen.copy(alpha = 0.16f),
+                topLeft = Offset(x, size.height - h),
+                size = Size(barW, h),
+                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+            )
         }
     }
 }

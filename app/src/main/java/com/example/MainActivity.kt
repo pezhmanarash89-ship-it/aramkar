@@ -71,6 +71,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.IdeaDetailScreen
 import com.example.ui.screens.IdeasBankScreen
 import com.example.ui.screens.MindInboxScreen
+import com.example.ui.screens.NewProjectScreen
 import com.example.ui.screens.ProjectDetailScreen
 import com.example.ui.screens.ProjectsScreen
 import com.example.ui.screens.QuickIdeaDialog
@@ -87,6 +88,7 @@ import com.example.ui.theme.WarmWhite
 private object Routes {
     const val HOME = "home"
     const val PROJECTS = "projects"
+    const val NEW_PROJECT = "new_project"
     const val PROJECT_DETAIL = "project/{id}"
     const val CALENDAR = "calendar"
     const val ROUTINES = "routines"
@@ -167,15 +169,26 @@ fun AramKarApp(vm: AramKarViewModel = viewModel()) {
                 composable(Routes.HOME) {
                     HomeScreen(
                         state = uiState,
+                        tickerEpochMsFlow = vm.tickerEpochMs,
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         onOpenIdeas = { navController.navigate(Routes.IDEAS) },
                         onOpenQuickIdeaDialog = { showQuickIdeaDialog = true },
                         onOpenMindInbox = { navController.navigate(Routes.MIND_INBOX) },
-                        onOpenProject = { id -> navController.navigate(Routes.projectDetail(id)) },
-                        onOpenFocus = { navController.navigate(Routes.FOCUS) },
+                        onOpenProject = { id ->
+                            navController.navigate(Routes.projectDetail(id)) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onOpenFocus = {
+                            navController.navigate(Routes.FOCUS) {
+                                launchSingleTop = true
+                            }
+                        },
                         onStartPriorityWork = { title, plannedMin, projId, taskId ->
                             vm.startFocusSession(title, plannedMin, projId, null, taskId) {
-                                navController.navigate(Routes.FOCUS)
+                                navController.navigate(Routes.FOCUS) {
+                                    launchSingleTop = true
+                                }
                             }
                         },
                         onPauseSession = { vm.pauseSession(it) },
@@ -200,11 +213,29 @@ fun AramKarApp(vm: AramKarViewModel = viewModel()) {
                 composable(Routes.PROJECTS) {
                     ProjectsScreen(
                         state = uiState,
-                        onOpenProject = { id -> navController.navigate(Routes.projectDetail(id)) },
+                        onOpenProject = { id ->
+                            navController.navigate(Routes.projectDetail(id)) {
+                                launchSingleTop = true
+                            }
+                        },
                         onSwitchActiveProject = { vm.switchActiveProject(it) },
+                        onOpenNewProject = {
+                            navController.navigate(Routes.NEW_PROJECT) {
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
+                composable(Routes.NEW_PROJECT) {
+                    NewProjectScreen(
+                        onBack = { navController.popBackStack() },
                         onCreateProject = { name, desc, goal, purpose, diff, q, makeActive, nextAct ->
                             vm.createProject(name, desc, goal, purpose, diff, q, makeActive, nextAct) { pid ->
-                                navController.navigate(Routes.projectDetail(pid))
+                                navController.navigate(Routes.projectDetail(pid)) {
+                                    popUpTo(Routes.NEW_PROJECT) { inclusive = true }
+                                    launchSingleTop = true
+                                }
                             }
                         }
                     )
@@ -215,22 +246,18 @@ fun AramKarApp(vm: AramKarViewModel = viewModel()) {
                     arguments = listOf(navArgument("id") { type = NavType.LongType })
                 ) { backStack ->
                     val projectId = backStack.arguments?.getLong("id") ?: 0L
-                    val project by vm.projectFlow(projectId).collectAsStateWithLifecycle()
-                    val features by vm.projectFeaturesFlow(projectId).collectAsStateWithLifecycle()
-                    val stages by vm.projectStagesFlow(projectId).collectAsStateWithLifecycle()
-                    val docs by vm.projectDocsFlow(projectId).collectAsStateWithLifecycle()
-                    val history by vm.projectHistoryFlow(projectId).collectAsStateWithLifecycle()
+                    val detailFlow = remember(projectId) { vm.observeProjectDetail(projectId) }
+                    val detailState by detailFlow.collectAsStateWithLifecycle()
 
                     ProjectDetailScreen(
-                        project = project,
-                        features = features,
-                        stages = stages,
-                        documents = docs,
-                        historyLogs = history,
+                        uiState = detailState,
+                        onRetry = { vm.retryProjectDetail(projectId) },
                         onBack = { navController.popBackStack() },
                         onStartFocus = { title, plannedMin, pid ->
                             vm.startFocusSession(title, plannedMin, pid) {
-                                navController.navigate(Routes.FOCUS)
+                                navController.navigate(Routes.FOCUS) {
+                                    launchSingleTop = true
+                                }
                             }
                         },
                         onSwitchActive = { vm.switchActiveProject(it) },
@@ -280,7 +307,11 @@ fun AramKarApp(vm: AramKarViewModel = viewModel()) {
                     IdeasBankScreen(
                         state = uiState,
                         onBack = { navController.popBackStack() },
-                        onOpenIdea = { id -> navController.navigate(Routes.ideaDetail(id)) },
+                        onOpenIdea = { id ->
+                            navController.navigate(Routes.ideaDetail(id)) {
+                                launchSingleTop = true
+                            }
+                        },
                         onQuickAddIdea = { t, s, c, n -> vm.quickAddIdea(t, s, c, n) }
                     )
                 }
@@ -290,12 +321,12 @@ fun AramKarApp(vm: AramKarViewModel = viewModel()) {
                     arguments = listOf(navArgument("id") { type = NavType.LongType })
                 ) { backStack ->
                     val ideaId = backStack.arguments?.getLong("id") ?: 0L
-                    val idea by vm.ideaFlow(ideaId).collectAsStateWithLifecycle()
-                    val docs by vm.ideaDocsFlow(ideaId).collectAsStateWithLifecycle()
+                    val detailFlow = remember(ideaId) { vm.observeIdeaDetail(ideaId) }
+                    val detailState by detailFlow.collectAsStateWithLifecycle()
 
                     IdeaDetailScreen(
-                        idea = idea,
-                        documents = docs,
+                        uiState = detailState,
+                        onRetry = { vm.retryIdeaDetail(ideaId) },
                         onBack = { navController.popBackStack() },
                         onUpdateIdea = { vm.updateIdea(it) },
                         onDeleteIdea = { vm.deleteIdea(it) },
@@ -304,10 +335,16 @@ fun AramKarApp(vm: AramKarViewModel = viewModel()) {
                         onDeleteDocument = { vm.deleteDocument(it) },
                         onConvertToProject = { iid, diff, purp, goal, q, active ->
                             vm.convertIdeaToProject(iid, diff, purp, goal, q, active) { pid ->
-                                navController.navigate(Routes.projectDetail(pid))
+                                navController.navigate(Routes.projectDetail(pid)) {
+                                    launchSingleTop = true
+                                }
                             }
                         },
-                        onOpenConvertedProject = { pid -> navController.navigate(Routes.projectDetail(pid)) }
+                        onOpenConvertedProject = { pid ->
+                            navController.navigate(Routes.projectDetail(pid)) {
+                                launchSingleTop = true
+                            }
+                        }
                     )
                 }
 
@@ -324,6 +361,7 @@ fun AramKarApp(vm: AramKarViewModel = viewModel()) {
                 composable(Routes.FOCUS) {
                     FocusModeScreen(
                         state = uiState,
+                        tickerEpochMsFlow = vm.tickerEpochMs,
                         onBack = { navController.popBackStack() },
                         onStartDefault = { title, min, pid -> vm.startFocusSession(title, min, pid) },
                         onPause = { vm.pauseSession(it) },
@@ -344,6 +382,13 @@ fun AramKarApp(vm: AramKarViewModel = viewModel()) {
                     SettingsScreen(
                         state = uiState,
                         onBack = { navController.popBackStack() },
+                        onOpenRoutines = {
+                            navController.navigate(Routes.ROUTINES) {
+                                popUpTo(Routes.HOME) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
                         onUpdateSettings = { vm.updateSettings(it) },
                         onExportJson = { vm.exportBackupJson() },
                         onRestoreJson = { json, cb -> vm.restoreBackupJson(json, cb) }

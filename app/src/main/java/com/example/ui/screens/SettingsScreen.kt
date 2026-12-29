@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,14 +22,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,12 +50,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.core.util.JalaliCalendar
 import com.example.core.util.formatMinutesFa
-import com.example.core.util.toFa
 import com.example.data.prefs.UserSettings
 import com.example.ui.MainUiState
 import com.example.ui.components.AramKarCard
@@ -55,8 +65,7 @@ import com.example.ui.theme.EmeraldAccent
 import com.example.ui.theme.ForestDeep
 import com.example.ui.theme.InkSecondary
 import com.example.ui.theme.PineGreen
-import com.example.ui.theme.SoftSage
-import com.example.ui.theme.SoftSageStrong
+import com.example.ui.theme.WarmBorder
 import com.example.ui.theme.WarmCream
 import com.example.ui.theme.WarmWhite
 import kotlinx.coroutines.launch
@@ -65,6 +74,7 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     state: MainUiState,
     onBack: () -> Unit,
+    onOpenRoutines: () -> Unit,
     onUpdateSettings: (UserSettings) -> Unit,
     onExportJson: suspend () -> String,
     onRestoreJson: (String, (Boolean, String) -> Unit) -> Unit
@@ -75,8 +85,10 @@ fun SettingsScreen(
 
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var pendingRestoreJson by remember { mutableStateOf<String?>(null) }
+    var showHoursDialog by remember { mutableStateOf(false) }
+    var showWeeklyDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
 
-    // SAF zero-permission export & import launchers
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -114,24 +126,6 @@ fun SettingsScreen(
         }
     }
 
-    val weeklyHours = remember(state.settings.weeklyProjectMinutes) {
-        mutableStateListOf<String>().apply {
-            state.settings.weeklyProjectMinutes.forEach { add((it / 60).toString()) }
-        }
-    }
-    var availableHours by remember(state.settings.dailyTotalAvailableMinutes) {
-        mutableStateOf((state.settings.dailyTotalAvailableMinutes / 60).toString())
-    }
-    var protectedMin by remember(state.settings.protectedRestFamilyMinutes) {
-        mutableStateOf(state.settings.protectedRestFamilyMinutes.toString())
-    }
-    var financialMin by remember(state.settings.financialMinutes) {
-        mutableStateOf(state.settings.financialMinutes.toString())
-    }
-    var workMin by remember(state.settings.fixedWorkMinutes) {
-        mutableStateOf(state.settings.fixedWorkMinutes.toString())
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -139,13 +133,14 @@ fun SettingsScreen(
             .statusBarsPadding()
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "بازگشت", tint = PineGreen)
             }
-            Text("تنظیمات و پشتیبان‌گیری", style = MaterialTheme.typography.headlineMedium, color = PineGreen)
+            Text("تنظیمات", style = MaterialTheme.typography.headlineMedium, color = PineGreen, modifier = Modifier.weight(1f))
+            Icon(Icons.Rounded.Settings, contentDescription = null, tint = PineGreen, modifier = Modifier.padding(end = 12.dp))
         }
 
         LazyColumn(
@@ -153,149 +148,178 @@ fun SettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Backup & Restore Card
-            item {
-                AramKarCard(containerColor = SoftSage, borderColor = SoftSageStrong) {
-                    Text("پشتیبان‌گیری امن و نسخه‌بندی‌شده (آفلاین)", style = MaterialTheme.typography.titleMedium, color = PineGreen)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "فایل خروجی شامل تمام پروژه‌ها، ایده‌ها، مستندات، تاریخچه، امکانات، جلسات زمانی، وظایف، عادت‌ها و تنظیمات است (نسخه ساختار: ۱).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ForestDeep
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { exportLauncher.launch("aramkar-backup-${state.todayDayKey}.json") },
-                            colors = ButtonDefaults.buttonColors(containerColor = PineGreen),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f).testTag("backup_export_button")
-                        ) {
-                            Icon(Icons.Rounded.Backup, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("تهیه پشتیبان")
-                        }
-                        OutlinedButton(
-                            onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f).testTag("backup_restore_button")
-                        ) {
-                            Icon(Icons.Rounded.Restore, contentDescription = null, tint = PineGreen)
-                            Spacer(Modifier.width(6.dp))
-                            Text("بازیابی", color = PineGreen)
-                        }
-                    }
-                    if (statusBanner != null) {
-                        Spacer(Modifier.height(8.dp))
+            if (statusBanner != null) {
+                item {
+                    AramKarCard(contentPadding = PaddingValues(12.dp)) {
                         Text(statusBanner!!, style = MaterialTheme.typography.bodySmall, color = EmeraldAccent)
                     }
                 }
             }
 
-            // Daily capacity & fixed times
+            // Grouped clean list matching Mind Map exactly!
             item {
-                AramKarCard {
-                    Text("تنظیم ظرفیت واقعی روزانه", style = MaterialTheme.typography.titleMedium, color = PineGreen)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = availableHours,
-                            onValueChange = { availableHours = it.filter(Char::isDigit) },
-                            label = { Text("ظرفیت کل روز (ساعت)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = protectedMin,
-                            onValueChange = { protectedMin = it.filter(Char::isDigit) },
-                            label = { Text("خانواده/استراحت (دقیقه)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = financialMin,
-                            onValueChange = { financialMin = it.filter(Char::isDigit) },
-                            label = { Text("تحلیل مالی (دقیقه)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = workMin,
-                            onValueChange = { workMin = it.filter(Char::isDigit) },
-                            label = { Text("کار ثابت دیگر (دقیقه)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                AramKarCard(contentPadding = PaddingValues(vertical = 4.dp)) {
+                    SettingsRow(
+                        icon = Icons.Rounded.Schedule,
+                        title = "تنظیم ساعات فعالیت",
+                        subtitle = "ظرفیت روزانه ${formatMinutesFa(state.settings.dailyTotalAvailableMinutes)} • خانواده ${formatMinutesFa(state.settings.protectedRestFamilyMinutes)}",
+                        onClick = { showHoursDialog = true }
+                    )
+                    HorizontalDivider(color = WarmBorder.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingsRow(
+                        icon = Icons.Rounded.CalendarMonth,
+                        title = "تنظیم روزهای پروژه",
+                        subtitle = "مجموع برنامه هفتگی: ${formatMinutesFa(state.settings.weeklyProjectMinutes.sum())}",
+                        onClick = { showWeeklyDialog = true }
+                    )
+                    HorizontalDivider(color = WarmBorder.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingsRow(
+                        icon = Icons.Rounded.Repeat,
+                        title = "مدیریت عادت‌ها",
+                        subtitle = "پیاده‌روی، دمبل، دولینگو، شطرنج و عادت‌های شخصی",
+                        onClick = onOpenRoutines
+                    )
+                    HorizontalDivider(color = WarmBorder.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingsRow(
+                        icon = Icons.Rounded.Today,
+                        title = "تاریخ و تقویم",
+                        subtitle = "هجری شمسی • امروز: ${JalaliCalendar.formatFullDayFa(state.todayDayKey)}",
+                        onClick = {}
+                    )
+                    HorizontalDivider(color = WarmBorder.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingsRow(
+                        icon = Icons.Rounded.Palette,
+                        title = "تم ظاهری",
+                        subtitle = "کرم روشن و سبز کاجی (آرامش‌بخش)",
+                        onClick = {}
+                    )
+                    HorizontalDivider(color = WarmBorder.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingsRow(
+                        icon = Icons.Rounded.Backup,
+                        title = "تهیه نسخه پشتیبان",
+                        subtitle = "ذخیره کامل تمام اطلاعات در فایل JSON",
+                        tag = "backup_export_button",
+                        onClick = { exportLauncher.launch("aramkar-backup-${state.todayDayKey}.json") }
+                    )
+                    HorizontalDivider(color = WarmBorder.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingsRow(
+                        icon = Icons.Rounded.Restore,
+                        title = "بازیابی اطلاعات",
+                        subtitle = "بازگردانی از فایل پشتیبان نسخه‌بندی‌شده (با تأیید)",
+                        tag = "backup_restore_button",
+                        onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) }
+                    )
+                    HorizontalDivider(color = WarmBorder.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 16.dp))
+                    SettingsRow(
+                        icon = Icons.Rounded.Info,
+                        title = "درباره آرام‌کار",
+                        subtitle = "نسخه ۱.۰ • کاملاً آفلاین و محلی",
+                        onClick = { showAboutDialog = true }
+                    )
                 }
             }
+        }
+    }
 
-            // Weekly 12h Project Schedule Editor
-            item {
-                AramKarCard {
-                    val totalMin = weeklyHours.sumOf { (it.toIntOrNull() ?: 0) * 60 }
-                    Text(
-                        "برنامه هفتگی پروژه‌ها (مجموع: ${formatMinutesFa(totalMin)})",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = PineGreen
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text("پیش‌فرض پیشنهادی: ۱۲ ساعت در هفته (۵ روز فعالیت پروژه‌ای).", style = MaterialTheme.typography.bodySmall, color = InkSecondary)
-                    Spacer(Modifier.height(10.dp))
-                    (0..6).chunked(4).forEach { chunk ->
-                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            chunk.forEach { idx ->
+    if (showHoursDialog) {
+        var availableHours by remember { mutableStateOf((state.settings.dailyTotalAvailableMinutes / 60).toString()) }
+        var protectedMin by remember { mutableStateOf(state.settings.protectedRestFamilyMinutes.toString()) }
+        var financialMin by remember { mutableStateOf(state.settings.financialMinutes.toString()) }
+        var workMin by remember { mutableStateOf(state.settings.fixedWorkMinutes.toString()) }
+        AlertDialog(
+            onDismissRequest = { showHoursDialog = false },
+            containerColor = WarmWhite,
+            title = { Text("تنظیم ساعات فعالیت روزانه", color = PineGreen) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = availableHours, onValueChange = { availableHours = it.filter(Char::isDigit) }, label = { Text("ظرفیت کل روز (ساعت)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = protectedMin, onValueChange = { protectedMin = it.filter(Char::isDigit) }, label = { Text("خانواده و استراحت (دقیقه)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = financialMin, onValueChange = { financialMin = it.filter(Char::isDigit) }, label = { Text("تحلیل مالی روزانه (دقیقه)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = workMin, onValueChange = { workMin = it.filter(Char::isDigit) }, label = { Text("کار ثابت دیگر (دقیقه)") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateSettings(
+                            state.settings.copy(
+                                dailyTotalAvailableMinutes = (availableHours.toIntOrNull() ?: 10) * 60,
+                                protectedRestFamilyMinutes = protectedMin.toIntOrNull() ?: 120,
+                                financialMinutes = financialMin.toIntOrNull() ?: 90,
+                                fixedWorkMinutes = workMin.toIntOrNull() ?: 0
+                            )
+                        )
+                        showHoursDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PineGreen)
+                ) { Text("ذخیره") }
+            },
+            dismissButton = { TextButton(onClick = { showHoursDialog = false }) { Text("انصراف") } }
+        )
+    }
+
+    if (showWeeklyDialog) {
+        val weeklyHours = remember(state.settings.weeklyProjectMinutes) {
+            mutableStateListOf<String>().apply {
+                state.settings.weeklyProjectMinutes.forEach { add((it / 60).toString()) }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showWeeklyDialog = false },
+            containerColor = WarmWhite,
+            title = { Text("تنظیم روزهای پروژه (هفتگی)", color = PineGreen) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("پیش‌فرض: ۱۲ ساعت در هفته (۵ روز فعالیت پروژه‌ای).", style = MaterialTheme.typography.bodySmall, color = InkSecondary)
+                    (0..6).chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { idx ->
                                 OutlinedTextField(
                                     value = weeklyHours[idx],
                                     onValueChange = { v -> weeklyHours[idx] = v.filter(Char::isDigit).take(2) },
-                                    label = { Text(JalaliCalendar.weekDayName(idx), style = MaterialTheme.typography.labelSmall) },
+                                    label = { Text("${JalaliCalendar.weekDayName(idx)} (ساعت)") },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = {
-                            onUpdateSettings(
-                                state.settings.copy(
-                                    dailyTotalAvailableMinutes = (availableHours.toIntOrNull() ?: 10) * 60,
-                                    protectedRestFamilyMinutes = protectedMin.toIntOrNull() ?: 120,
-                                    financialMinutes = financialMin.toIntOrNull() ?: 90,
-                                    fixedWorkMinutes = workMin.toIntOrNull() ?: 0,
-                                    weeklyProjectMinutes = weeklyHours.map { (it.toIntOrNull() ?: 0) * 60 }
-                                )
-                            )
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = PineGreen),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("ذخیره تنظیمات برنامه") }
                 }
-            }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateSettings(
+                            state.settings.copy(weeklyProjectMinutes = weeklyHours.map { (it.toIntOrNull() ?: 0) * 60 })
+                        )
+                        showWeeklyDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PineGreen)
+                ) { Text("ذخیره") }
+            },
+            dismissButton = { TextButton(onClick = { showWeeklyDialog = false }) { Text("انصراف") } }
+        )
+    }
 
-            item {
-                AramKarCard {
-                    Text("درباره آرام‌کار", style = MaterialTheme.typography.titleSmall, color = PineGreen)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "نسخه ۱.۰ — کاملاً آفلاین و محلی.\nتمام اطلاعات شما فقط روی گوشی شما نگهداری می‌شوند و هیچ اینترنت یا حساب کاربری الزامی نیست.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = InkSecondary
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "هدف سالانه: ۵۹۵ ساعت پایه (۱۰×۲۰ + ۷×۳۵ + ۳×۵۰) + ۵ ساعت شناور.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EmeraldAccent
-                    )
-                }
+    if (showAboutDialog) {
+        AlertDialog(
+            onDismissRequest = { showAboutDialog = false },
+            containerColor = WarmWhite,
+            title = { Text("درباره آرام‌کار", color = PineGreen) },
+            text = {
+                Text(
+                    "آرام‌کار — «زندگی آرام‌تر، قدم‌های هدفمندتر»\n\nنسخه ۱.۰ کاملاً آفلاین و محلی. تمام اطلاعات شما روی گوشی ذخیره می‌شوند و بدون نیاز به اینترنت در دسترس هستند.\n\nهدف سالانه: ۲۰ اپلیکیشن (۱۰ آسان×۲۰ + ۷ متوسط×۳۵ + ۳ سخت×۵۰ = ۵۹۵ ساعت پایه + ۵ ساعت شناور).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ForestDeep
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showAboutDialog = false },
+                    colors = ButtonDefaults.buttonColors(containerColor = PineGreen)
+                ) { Text("بستن") }
             }
-        }
+        )
     }
 
     pendingRestoreJson?.let { json ->
@@ -305,7 +329,7 @@ fun SettingsScreen(
             title = { Text("هشدار و تأیید بازیابی پشتیبان", color = CoralText) },
             text = {
                 Text(
-                    "بازیابی این فایل، اطلاعات فعلی روی گوشی را با محتوای فایل پشتیبان جایگزین می‌کند. پیش از ادامه، مطمئن شو نسخه فعلی را در صورت نیاز ذخیره کرده‌ای.",
+                    "بازیابی این فایل، اطلاعات فعلی روی گوشی را با محتوای فایل پشتیبان جایگزین می‌کند. پیش از ادامه مطمئن شو نسخه فعلی را در صورت نیاز ذخیره کرده‌ای.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AmberText
                 )
@@ -313,17 +337,39 @@ fun SettingsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        onRestoreJson(json) { ok, msg ->
-                            statusBanner = msg
-                        }
+                        onRestoreJson(json) { _, msg -> statusBanner = msg }
                         pendingRestoreJson = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = PineGreen)
-                ) { Text("تأیید و جایگزینی اطلاعات") }
+                ) { Text("تأیید و جایگزینی") }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingRestoreJson = null }) { Text("انصراف") }
-            }
+            dismissButton = { TextButton(onClick = { pendingRestoreJson = null }) { Text("انصراف") } }
         )
+    }
+}
+
+@Composable
+private fun SettingsRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    tag: String? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .let { if (tag != null) it.testTag(tag) else it },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = PineGreen, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = PineGreen)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = InkSecondary)
+        }
+        Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = InkSecondary.copy(alpha = 0.6f))
     }
 }

@@ -23,13 +23,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.util.JalaliCalendar
 import com.example.core.util.formatMinutesFa
@@ -56,14 +61,13 @@ import com.example.data.local.HabitEntity
 import com.example.data.model.HabitLogStatus
 import com.example.ui.MainUiState
 import com.example.ui.components.AramKarCard
+import com.example.ui.components.CalmLinearProgress
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.AmberBg
 import com.example.ui.theme.AmberText
 import com.example.ui.theme.EmeraldAccent
 import com.example.ui.theme.ForestDeep
 import com.example.ui.theme.InkSecondary
-import com.example.ui.theme.MintSuccessBg
-import com.example.ui.theme.MintSuccessText
 import com.example.ui.theme.PineGreen
 import com.example.ui.theme.SoftSage
 import com.example.ui.theme.SoftSageStrong
@@ -80,147 +84,212 @@ fun RoutinesScreen(
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     val weekDays = JalaliCalendar.weekDayKeys(state.todayDayKey)
+    val weekStart = weekDays.first()
+    val weekEnd = weekDays.last()
+    val activeHabits = state.habits.filter { !it.isPaused }
+    val weeklyDoneCount = state.habitLogs.count {
+        it.dayKey in weekStart..weekEnd && (it.status == HabitLogStatus.DONE.name || it.status == HabitLogStatus.SHORT_DONE.name)
+    }
+    val weeklyExpected = activeHabits.sumOf { it.weeklyFrequency }.coerceAtLeast(1)
+    val weeklyRatio = (weeklyDoneCount.toFloat() / weeklyExpected).coerceIn(0f, 1f)
 
-    Box(modifier = Modifier.fillMaxSize().background(WarmCream).statusBarsPadding()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Column {
-                    Text("روتین‌ها و عادت‌ها", style = MaterialTheme.typography.headlineMedium, color = PineGreen)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "ثبات آرام مهم‌تر از کامل‌بودن است؛ انجام‌ندادن یک روز هرگز سابقه را پاک نمی‌کند.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = InkSecondary
-                    )
-                }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(WarmCream)
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Repeat, contentDescription = null, tint = PineGreen, modifier = Modifier.size(26.dp))
+                Text("روتین‌ها", style = MaterialTheme.typography.headlineMedium, color = PineGreen)
             }
+        }
 
-            items(state.habits, key = { it.id }) { habit ->
-                val todayLog = state.todayHabitLogsMap[habit.id]
-                val status = todayLog?.status?.let { runCatching { HabitLogStatus.valueOf(it) }.getOrNull() }
-                val doneThisWeek = weekDays.count { dk ->
-                    val l = state.habitLogs.firstOrNull { it.habitId == habit.id && it.dayKey == dk }
-                    l?.status == HabitLogStatus.DONE.name || l?.status == HabitLogStatus.SHORT_DONE.name
-                }
-
-                AramKarCard(
-                    containerColor = if (habit.isPaused) WarmCream else WarmWhite,
-                    borderColor = if (status == HabitLogStatus.DONE || status == HabitLogStatus.SHORT_DONE) EmeraldAccent.copy(alpha = 0.45f) else WarmBorder
+        // Top Soft Sage Weekly Progress Card matching Mind Map
+        item {
+            AramKarCard(containerColor = SoftSage, borderColor = SoftSageStrong) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(habit.name, style = MaterialTheme.typography.titleMedium, color = PineGreen)
-                                if (habit.isPaused) {
-                                    StatusPill(text = "متوقف موقت", backgroundColor = AmberBg, contentColor = AmberText)
-                                }
-                            }
-                            if (habit.description.isNotBlank()) {
-                                Text(habit.description, style = MaterialTheme.typography.bodySmall, color = InkSecondary)
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "هدف: ${formatMinutesFa(habit.targetMinutes)}  •  نسخه کوتاه: ${formatMinutesFa(habit.shortVersionMinutes)}  •  این هفته: ${doneThisWeek.toFa()} روز",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = EmeraldAccent
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(WarmWhite),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = PineGreen)
                         }
-                        IconButton(onClick = { onUpdateHabit(habit.copy(isPaused = !habit.isPaused)) }) {
-                            Icon(
-                                imageVector = if (habit.isPaused) Icons.Rounded.PlayCircle else Icons.Rounded.PauseCircle,
-                                contentDescription = if (habit.isPaused) "ادامه عادت" else "توقف موقت",
-                                tint = if (habit.isPaused) EmeraldAccent else InkSecondary
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text("پیشرفت این هفته", style = MaterialTheme.typography.titleMedium, color = PineGreen)
+                            Text(
+                                "${weeklyDoneCount.toFa()} از ${weeklyExpected.toFa()} ثبت هفتگی",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ForestDeep
                             )
                         }
                     }
+                    Text(
+                        "${(weeklyRatio * 100).toInt().toFa()}٪",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = PineGreen
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                CalmLinearProgress(progress = weeklyRatio, height = 8.dp)
+            }
+        }
 
-                    Spacer(Modifier.height(10.dp))
+        items(state.habits, key = { it.id }) { habit ->
+            val todayLog = state.todayHabitLogsMap[habit.id]
+            val status = todayLog?.status?.let { runCatching { HabitLogStatus.valueOf(it) }.getOrNull() }
+            val isDoneToday = status == HabitLogStatus.DONE || status == HabitLogStatus.SHORT_DONE
+            val icon = when {
+                habit.name.contains("پیاده") -> Icons.Rounded.DirectionsWalk
+                habit.name.contains("دمبل") || habit.name.contains("ورزش") -> Icons.Rounded.FitnessCenter
+                habit.name.contains("دولینگو") || habit.name.contains("زبان") -> Icons.Rounded.School
+                habit.name.contains("شطرنج") -> Icons.Rounded.Extension
+                else -> Icons.Rounded.Repeat
+            }
 
-                    // Gentle weekly dots (Saturday .. Friday)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            AramKarCard(
+                containerColor = if (habit.isPaused) WarmCream else WarmWhite,
+                borderColor = if (isDoneToday) EmeraldAccent.copy(alpha = 0.45f) else WarmBorder,
+                contentPadding = PaddingValues(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isDoneToday) SoftSage else WarmCream),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(icon, contentDescription = null, tint = PineGreen, modifier = Modifier.size(24.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(habit.name, style = MaterialTheme.typography.titleSmall, color = PineGreen)
+                            if (habit.isPaused) {
+                                StatusPill("متوقف", AmberBg, AmberText)
+                            }
+                        }
+                        Text(
+                            "حداقل ${formatMinutesFa(habit.targetMinutes)} • کوتاه ${formatMinutesFa(habit.shortVersionMinutes)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkSecondary
+                        )
+                    }
+                    if (!habit.isPaused) {
+                        Button(
+                            onClick = {
+                                val next = if (isDoneToday) HabitLogStatus.SKIPPED else HabitLogStatus.DONE
+                                onSetHabitStatus(habit, state.todayDayKey, next)
+                            },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isDoneToday) EmeraldAccent else SoftSage,
+                                contentColor = if (isDoneToday) WarmWhite else PineGreen
+                            ),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (status == HabitLogStatus.SHORT_DONE) "نسخه کوتاه"
+                                else if (status == HabitLogStatus.DONE) "انجام شد"
+                                else "ثبت انجام",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Gentle weekly dots + short version + pause icon
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         weekDays.forEachIndexed { idx, dk ->
                             val l = state.habitLogs.firstOrNull { it.habitId == habit.id && it.dayKey == dk }
                             val st = l?.status?.let { runCatching { HabitLogStatus.valueOf(it) }.getOrNull() }
                             val bg = when (st) {
                                 HabitLogStatus.DONE -> PineGreen
-                                HabitLogStatus.SHORT_DONE -> EmeraldAccent.copy(alpha = 0.7f)
+                                HabitLogStatus.SHORT_DONE -> EmeraldAccent.copy(alpha = 0.72f)
                                 HabitLogStatus.REST_DAY -> SoftSageStrong
                                 else -> Color(0xFFECE9DF)
                             }
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.clickable {
-                                    val next = when (st) {
-                                        null, HabitLogStatus.SKIPPED -> HabitLogStatus.DONE
-                                        HabitLogStatus.DONE -> HabitLogStatus.SHORT_DONE
-                                        HabitLogStatus.SHORT_DONE -> HabitLogStatus.REST_DAY
-                                        HabitLogStatus.REST_DAY -> HabitLogStatus.SKIPPED
-                                    }
-                                    onSetHabitStatus(habit, dk, next)
-                                }
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(bg)
+                                    .clickable {
+                                        val next = when (st) {
+                                            null, HabitLogStatus.SKIPPED -> HabitLogStatus.DONE
+                                            HabitLogStatus.DONE -> HabitLogStatus.SHORT_DONE
+                                            HabitLogStatus.SHORT_DONE -> HabitLogStatus.REST_DAY
+                                            HabitLogStatus.REST_DAY -> HabitLogStatus.SKIPPED
+                                        }
+                                        onSetHabitStatus(habit, dk, next)
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier.size(28.dp).clip(CircleShape).background(bg),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = JalaliCalendar.weekDayShortName(idx),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (st == HabitLogStatus.DONE || st == HabitLogStatus.SHORT_DONE) WarmWhite else InkSecondary
-                                    )
-                                }
+                                Text(
+                                    text = JalaliCalendar.weekDayShortName(idx),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (st == HabitLogStatus.DONE || st == HabitLogStatus.SHORT_DONE) WarmWhite else InkSecondary
+                                )
                             }
                         }
                     }
-
-                    if (!habit.isPaused) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { onSetHabitStatus(habit, state.todayDayKey, HabitLogStatus.DONE) },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (status == HabitLogStatus.DONE) EmeraldAccent else PineGreen
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (status == HabitLogStatus.DONE) "انجام شد" else "ثبت کامل", style = MaterialTheme.typography.labelMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!habit.isPaused) {
+                            IconButton(onClick = { onSetHabitStatus(habit, state.todayDayKey, HabitLogStatus.SHORT_DONE) }) {
+                                Icon(Icons.Rounded.Bolt, contentDescription = "نسخه کوتاه امروز", tint = EmeraldAccent, modifier = Modifier.size(20.dp))
                             }
-                            OutlinedButton(
-                                onClick = { onSetHabitStatus(habit, state.todayDayKey, HabitLogStatus.SHORT_DONE) },
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, if (status == HabitLogStatus.SHORT_DONE) EmeraldAccent else WarmBorder),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp), tint = EmeraldAccent)
-                                Spacer(Modifier.width(4.dp))
-                                Text("نسخه کوتاه", style = MaterialTheme.typography.labelMedium, color = ForestDeep)
-                            }
+                        }
+                        IconButton(onClick = { onUpdateHabit(habit.copy(isPaused = !habit.isPaused)) }) {
+                            Icon(
+                                imageVector = if (habit.isPaused) Icons.Rounded.PlayCircle else Icons.Rounded.PauseCircle,
+                                contentDescription = if (habit.isPaused) "ادامه عادت" else "توقف موقت",
+                                tint = if (habit.isPaused) EmeraldAccent else InkSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
             }
         }
 
-        ExtendedFloatingActionButton(
-            onClick = { showAddDialog = true },
-            containerColor = PineGreen,
-            contentColor = WarmWhite,
-            icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-            text = { Text("عادت جدید") },
-            modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)
-        )
+        // Bottom full-width soft sage button matching Mind Map
+        item {
+            OutlinedButton(
+                onClick = { showAddDialog = true },
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, PineGreen.copy(alpha = 0.25f)),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = SoftSage),
+                contentPadding = PaddingValues(vertical = 13.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, tint = PineGreen)
+                Spacer(Modifier.width(6.dp))
+                Text("افزودن عادت جدید", style = MaterialTheme.typography.titleSmall, color = PineGreen)
+            }
+        }
     }
 
     if (showAddDialog) {
